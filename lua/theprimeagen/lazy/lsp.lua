@@ -1,220 +1,122 @@
--- mason + mason-lspconfig + lspconfig with custom handlers.
+-- Define diagnostic signs first
+local signs = { Error = "E", Warn = "W", Hint = "H", Info = "I" }
+for type, icon in pairs(signs) do
+  local hl = "DiagnosticSign" .. type
+  vim.fn.sign_define(hl, { text = icon, texthl = hl, numhl = "" })
+end
 
-local root_files = {
-	".luarc.json",
-	".luarc.jsonc",
-	".luacheckrc",
-	".stylua.toml",
-	"stylua.toml",
-	"selene.toml",
-	"selene.yml",
-	".git",
-}
+-- Global diagnostic config
+vim.diagnostic.config({
+  virtual_text = { prefix = "●", spacing = 2 },
+  signs = true,
+  underline = true,
+  update_in_insert = false,
+  severity_sort = true,
+  float = {
+    focusable = false,
+    style = "minimal",
+    border = "rounded",
+    source = "always",
+    header = "",
+    prefix = "",
+  },
+})
 
 return {
-	"neovim/nvim-lspconfig",
-	dependencies = {
-		"stevearc/conform.nvim",
-		"williamboman/mason.nvim",
-		"williamboman/mason-lspconfig.nvim",
-		"hrsh7th/cmp-nvim-lsp",
-		"hrsh7th/cmp-buffer",
-		"hrsh7th/cmp-path",
-		"hrsh7th/cmp-cmdline",
-		"hrsh7th/nvim-cmp",
-		"L3MON4D3/LuaSnip",
-		"saadparwaiz1/cmp_luasnip",
-		"j-hui/fidget.nvim",
-	},
+  "neovim/nvim-lspconfig",
+  dependencies = {
+    "williamboman/mason.nvim",
+    "williamboman/mason-lspconfig.nvim",
+    "hrsh7th/cmp-nvim-lsp",
+    "hrsh7th/cmp-buffer",
+    "hrsh7th/cmp-path",
+    "hrsh7th/cmp-cmdline",
+    "hrsh7th/nvim-cmp",
+    "L3MON4D3/LuaSnip",
+    "saadparwaiz1/cmp_luasnip",
+    "j-hui/fidget.nvim",
+  },
 
-	config = function()
-		require("conform").setup({
-			formatters_by_ft = {},
-		})
-		local cmp = require("cmp")
-		local cmp_lsp = require("cmp_nvim_lsp")
-		local capabilities = vim.tbl_deep_extend(
-			"force",
-			{},
-			vim.lsp.protocol.make_client_capabilities(),
-			cmp_lsp.default_capabilities()
-		)
+  config = function()
+    local cmp = require("cmp")
+    local cmp_lsp = require("cmp_nvim_lsp")
+    local capabilities = vim.tbl_deep_extend(
+      "force",
+      {},
+      vim.lsp.protocol.make_client_capabilities(),
+      cmp_lsp.default_capabilities()
+    )
 
-		require("fidget").setup({})
-		require("mason").setup()
-		require("mason-lspconfig").setup({
-			ensure_installed = {
-				"lua_ls",
-				"rust_analyzer",
-				"gopls",
-				"tailwindcss",
-				"pyright",
-			},
-			handlers = {
-				function(server_name) -- default handler (optional)
-					require("lspconfig")[server_name].setup({
-						capabilities = capabilities,
-					})
-				end,
+    require("fidget").setup({})
+    require("mason").setup()
+    require("mason-lspconfig").setup({
+      ensure_installed = {
+        "black",
+        "lua_ls",
+        "ruff",
+        "pyright",
+        "rust_analyzer",
+        "tsserver",
+      },
+      handlers = {
+        function(server_name)
+          require("lspconfig")[server_name].setup({ capabilities = capabilities })
+        end,
 
-				zls = function()
-					local lspconfig = require("lspconfig")
-					lspconfig.zls.setup({
-						root_dir = lspconfig.util.root_pattern(".git", "build.zig", "zls.json"),
-						settings = {
-							zls = {
-								enable_inlay_hints = true,
-								enable_snippets = true,
-								warn_style = true,
-							},
-						},
-					})
-					vim.g.zig_fmt_parse_errors = 0
-					vim.g.zig_fmt_autosave = 0
-				end,
-				["lua_ls"] = function()
-					local lspconfig = require("lspconfig")
-					lspconfig.lua_ls.setup({
-						capabilities = capabilities,
-						settings = {
-							Lua = {
-								format = {
-									enable = true,
-									-- Put format options here
-									-- NOTE: the value should be STRING!!
-									defaultConfig = {
-										indent_style = "space",
-										indent_size = "2",
-									},
-								},
-							},
-						},
-						-- Format lua on save
-						on_attach = function(client, bufnr)
-							-- Auto-format on save using conform.nvim
-							vim.api.nvim_create_autocmd("BufWritePre", {
-								buffer = bufnr,
-								callback = function()
-									local ok, conform = pcall(require, "conform")
-									if ok then
-										conform.format({ bufnr = 0 }) -- 0 = current buffer
-									end
-								end,
-							})
-						end,
-					})
-				end,
-				-- PYTHON INLINE DIAGNOSTICS
-				["pyright"] = function()
-					local lspconfig = require("lspconfig")
-					lspconfig.pyright.setup({
-						capabilities = capabilities,
-                        on_attach = function(client, bufnr)
-                          -- Delay diagnostic setup so namespace exists
-                          vim.schedule(function()
-                            vim.diagnostic.config({
-                              virtual_text = { prefix = "●", spacing = 2 },
-                              signs = true,
-                              underline = true,
-                              update_in_insert = false,
-                              severity_sort = true,
-                            }, bufnr)
-                          end)
-							-- Floating diagnostics on cursor hold
-							vim.api.nvim_create_autocmd("CursorHold", {
-								buffer = bufnr,
-								callback = function()
-									vim.diagnostic.open_float(nil, {
-										focusable = false, -- don't steal cursor
-										border = "rounded",
-										source = "always", -- show LSP source
-									})
-								end,
-							})
-							vim.api.nvim_create_autocmd("BufWritePre", {
-								buffer = bufnr,
-								callback = function()
-									local ok, conform = pcall(require, "conform")
-									if ok then
-										conform.format({ bufnr = bufnr })
-									end
-								end,
-							})
-							-- Optional keymaps for navigating diagnostics
-							local opts = { buffer = bufnr, noremap = true, silent = true }
-							vim.keymap.set("n", "<leader>d", vim.diagnostic.open_float, opts)
-							vim.keymap.set("n", "[d", vim.diagnostic.goto_prev, opts)
-							vim.keymap.set("n", "]d", vim.diagnostic.goto_next, opts)
-						end,
-					})
-				end,
+        ["lua_ls"] = function()
+          require("lspconfig").lua_ls.setup({
+            capabilities = capabilities,
+            settings = {
+              Lua = {
+                diagnostics = {
+                  globals = { "vim", "it", "describe", "before_each", "after_each" },
+                },
+              },
+            },
+          })
+        end,
 
-				["tailwindcss"] = function()
-					local lspconfig = require("lspconfig")
-					lspconfig.tailwindcss.setup({
-						capabilities = capabilities,
-						filetypes = {
-							"html",
-							"css",
-							"scss",
-							"javascript",
-							"javascriptreact",
-							"typescript",
-							"typescriptreact",
-							"vue",
-							"svelte",
-						},
-						settings = {
-							tailwindCSS = {
-								experimental = {
-									classRegex = {
-										"tw`([^`]*)",
-										'tw="([^"]*)',
-										'tw={"([^"}]*)',
-										"tw\\.\\w+`([^`]*)",
-										"tw\\(.*?\\)`([^`]*)",
-									},
-								},
-							},
-						},
-					})
-				end,
-			},
-		})
+        ["ruff"] = function()
+          require("lspconfig").ruff_lsp.setup({
+            capabilities = capabilities,
+            on_attach = function(client, bufnr)
+              -- diagnostics are already globally enabled
+            end,
+          })
+        end,
 
-		local cmp_select = { behavior = cmp.SelectBehavior.Select }
+        ["pyright"] = function()
+          require("lspconfig").pyright.setup({
+            capabilities = capabilities,
+            on_attach = function(client, bufnr)
+              -- disable pyright diagnostics to avoid duplicates
+              client.handlers["textDocument/publishDiagnostics"] = function() end
+            end,
+          })
+        end,
+      },
+    })
 
-		cmp.setup({
-			snippet = {
-				expand = function(args)
-					require("luasnip").lsp_expand(args.body) -- For `luasnip` users.
-				end,
-			},
-			mapping = cmp.mapping.preset.insert({
-				["<C-p>"] = cmp.mapping.select_prev_item(cmp_select),
-				["<C-n>"] = cmp.mapping.select_next_item(cmp_select),
-				["<C-y>"] = cmp.mapping.confirm({ select = true }),
-				["<C-Space>"] = cmp.mapping.complete(),
-			}),
-			sources = cmp.config.sources({
-				{ name = "copilot", group_index = 2 },
-				{ name = "nvim_lsp" },
-				{ name = "luasnip" }, -- For luasnip users.
-			}, {
-				{ name = "buffer" },
-			}),
-		})
-
-		vim.diagnostic.config({
-			-- update_in_insert = true,
-			float = {
-				focusable = false,
-				style = "minimal",
-				border = "rounded",
-				source = "always",
-				header = "",
-				prefix = "",
-			},
-		})
-	end,
+    local cmp_select = { behavior = cmp.SelectBehavior.Select }
+    cmp.setup({
+      snippet = {
+        expand = function(args)
+          require("luasnip").lsp_expand(args.body)
+        end,
+      },
+      mapping = cmp.mapping.preset.insert({
+        ["<C-p>"] = cmp.mapping.select_prev_item(cmp_select),
+        ["<C-n>"] = cmp.mapping.select_next_item(cmp_select),
+        ["<C-y>"] = cmp.mapping.confirm({ select = true }),
+        ["<C-Space>"] = cmp.mapping.complete(),
+      }),
+      sources = cmp.config.sources({
+        { name = "nvim_lsp" },
+        { name = "luasnip" },
+      }, {
+        { name = "buffer" },
+      }),
+    })
+  end,
 }
+

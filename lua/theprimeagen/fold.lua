@@ -85,21 +85,37 @@ function M.statuscol()
   local lnum = vim.v.lnum
 
   local fold_map = fold_ranges_map[bufnr]
-  if not fold_map then return "%l   " end
 
-  local this_range = fold_map[lnum]
-  if not this_range then return "%l   " end
+  local icon, hl
 
-  local closed = (vim.fn.foldclosed(lnum) == lnum)
-  local icon   = closed and "" or ""
+  if fold_map and fold_map[lnum] then
+    -- Use LSP fold info
+    local this_range = fold_map[lnum]
+    local closed = (vim.fn.foldclosed(lnum) == lnum)
+    icon = closed and "" or ""
 
-  local hl = "FoldColumn"
-  local cursor_fold = current_fold
-  if cursor_fold and this_range.start_line == cursor_fold.start_line then
-    hl = "CursorLineNr"
+    hl = "FoldColumn"
+    if current_fold and this_range.start_line == current_fold.start_line then
+      hl = "CursorLineNr"
+    end
+
+  else
+    -- Fallback to Neovim folds (Tree-sitter / indent)
+    local closed = vim.fn.foldclosed(lnum) == lnum
+    local open   = vim.fn.foldlevel(lnum) > vim.fn.foldlevel(lnum - 1)
+
+    if closed then
+      icon = ""
+    elseif open then
+      icon = ""
+    else
+      icon = " "
+    end
+
+    hl = "FoldColumn"
   end
 
-  return "%l " .. "%#"..hl.."#" .. icon .. "%* "
+  return "%l " .. "%#" .. hl .. "#" .. icon .. "%* "
 end
 
 return M
